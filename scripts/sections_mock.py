@@ -19,6 +19,10 @@ def bar_layout(n, width=445):
 AMAZONE = [('Fertiliser', [(0, 4500, True)]),
            ('Seed', [(-1875 + 750 * i, 750, i < 4) for i in range(6)]),
            ('Micro fert.', [(-1875 + 750 * i, 750, i < 4) for i in range(6)])]
+FRONT = [('Front tank', [(0, 6000, True)])]
+SEEDER = [('Fertiliser', [(-1500, 3000, True), (1500, 3000, True)]),
+          ('Seed', [(-2625 + 750 * i, 750, i < 5) for i in range(8)]),
+          ('Micro fert.', [(-2250 + 1500 * i, 1500, i < 3) for i in range(4)])]
 ARTEMIS = [('Seeder 1', [(0, 6000, True)]), ('Seeder 2', [(0, 6000, True)]), ('Seeder 3', [(0, 6000, True)])]
 scen = sys.argv[4]
 keep_ids = {10029, 10366, 10033, 10034, 10158, 10035, 10030, 10160, 10163, 10168, 10164, 10169, 10165, 10170, 10166, 10171, 10162, 10167, 10172, 10053, 10054, 10055, 10028, 10062, 10063, 10064, 10161}
@@ -34,27 +38,32 @@ if scen == 'current':
         children.append((text(str(i + 1), 24, 16, 10011, 1), 16 + x + w // 2 - 12, 178))
     children.append((10159, 246, 122)); children.append((10031, 239, 112))
     vals[10159] = 'Hitch to boom 1.50 m behind'
-elif scen == 'aog':
+elif scen in ('aog', 'aog2'):
+    n, on, sub, lines = (6, 4, '6 sections, 4.50 m, one tool', ['AOG 1-6: Seed rows 1-6, Micro fert. rows 1-6',
+                                                                'AOG 1-6: Fertiliser on while any of them is on',
+                                                                'AOG 1-6: Seeder 1, 2, 3 (same 6 m strip, grouped)']) if scen == 'aog' else \
+                        (8, 5, '8 sections, 6.00 m, one tool', ['Seed rows 1-8: AOG 1-8',
+                                                                'Micro fert. 1-4: AOG 1-2, 3-4, 5-6, 7-8 (OR)',
+                                                                'Fertiliser left / right: AOG 1-4 / 5-8 (OR)',
+                                                                'Front tank: on while any AOG section is on'])
     children = [c for c in children if c[0] not in (10366, 10035, 10030)]
     children.append((text('Sections 3/3', 320, 28, 10000), 12, 10))
     children.append((text('To AgOpenGPS', 300, 20, 10003), 16, 60))
-    children.append((text('6 sections, 4.50 m, one tool', 300, 14, 10005), 16, 86))
-    vals.update({10160: '', 10064: '4/6'})
-    w, xs = 70, [16 + i * 75 for i in range(6)]
+    children.append((text(sub, 300, 14, 10005), 16, 86))
+    vals.update({10160: '', 10064: '%d/%d' % (on, n)})
+    w, xs = bar_layout(n)
     for i, x in enumerate(xs):
-        children.append((rect(w, 40, i < 4), x, 112))
-        children.append((text(str(i + 1), 24, 16, 10011, 1), x + w // 2 - 12, 124))
-    lines = ['AOG 1-6: Seed rows 1-6, Micro fert. rows 1-6',
-             'AOG 1-6: Fertiliser on while any of them is on',
-             'AOG 1-6: Seeder 1, 2, 3 (same 6 m strip, grouped)']
+        children.append((rect(w, 40, i < on), 16 + x, 112))
+        children.append((text(str(i + 1), 24, 16, 10011, 1), 16 + x + w // 2 - 12, 124))
     for i, l in enumerate(lines):
-        children.append((text(l, 448, 14, 10005), 16, 160 + i * 18))
+        children.append((text(l, 448, 14, 10005), 16, 158 + i * 18))
 else:
-    rows, total = (AMAZONE, 4500) if scen == 'amazone' else (ARTEMIS, 6000)
+    rows, total, title, page = {'amazone': (AMAZONE, 4500, 'Seeder + fert..', 1), 'artemis': (ARTEMIS, 6000, 'Seeder, 3 disp.', 2),
+                                'front': (FRONT, 6000, 'Front tank', 1), 'seeder': (SEEDER, 6000, 'Seeder 6 m', 2)}[scen]
     children = [c for c in children if c[0] not in (10366, 10030)]
-    children.append((text('Sections %d/3' % (1 if scen == 'amazone' else 2), 320, 28, 10000), 12, 10))
+    children.append((text('Sections %d/3' % page, 320, 28, 10000), 12, 10))
     on = sum(s[2] for r in rows for s in r[1]); n = sum(len(r[1]) for r in rows)
-    vals.update({10158: 'Seeder + fert..' if scen == 'amazone' else 'Seeder, 3 disp.', 10160: 'Working width %.2f m' % (total / 1000), 10064: '%d/%d' % (on, n)})
+    vals.update({10158: title, 10160: 'Working width %.2f m' % (total / 1000), 10064: '%d/%d' % (on, n)})
     BAR_X, BAR_W, TOP, PITCH, H = 136, 325, 118, 30, 24
     for r, (label, secs) in enumerate(rows):
         y = TOP + r * PITCH
