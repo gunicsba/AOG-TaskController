@@ -9,7 +9,7 @@ raw = lambda i: b[by[i]['start']:by[i]['end']]
 
 ROWS, ROW_H, TOP = 6, 64, 50
 NAME_LEN, LINE_LEN, TITLE_LEN = 29, 47, 13
-DOT, PIC, NAME, LINEA, LINEB, SEP = 10470, 10476, 10482, 10488, 10494, 10500
+DOT, PIC, NAME, LINEA, LINEB, SEP = 10540, 10546, 10552, 10558, 10564, 10570
 
 def out_string(oid, w, h, font, text_len, text=''):
     t = text.ljust(text_len)[:text_len].encode('latin1')

@@ -28,11 +28,11 @@ ptr = {}; fill = {}; size0 = set()
 for i in range(6):
     if i < len(rows):
         p, f, n, a, l = rows[i]
-        vals[10482 + i] = n; vals[10488 + i] = a; vals[10494 + i] = l; ptr[10476 + i] = PICS[p]; fill[10470 + i] = f
+        vals[10552 + i] = n; vals[10558 + i] = a; vals[10564 + i] = l; ptr[10546 + i] = PICS[p]; fill[10540 + i] = f
     else:
-        ptr[10476 + i] = 0xFFFF; size0.add(10470 + i)
+        ptr[10546 + i] = 0xFFFF; size0.add(10540 + i)
     if i < 5 and i + 1 >= len(rows):
-        size0.add(10500 + i)
+        size0.add(10570 + i)
 out = bytearray()
 for o in objs:
     r = bytearray(b[o['start']:o['end']])
