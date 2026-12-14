@@ -192,6 +192,17 @@ namespace
 			initialValues[{ functionNumber, static_cast<std::uint16_t>(DDI::ActualCondensedWorkState1_16) }] = static_cast<std::int32_t>(condensed);
 		}
 
+		/// @brief The connector the implement hangs on: its place (DDI 134) and type (DDI 157, 1 = drawbar, 3 = three-point hitch)
+		void add_connector(std::int32_t xOffsetMm, std::int32_t connectorType)
+		{
+			const std::uint16_t connectorId = nextId++;
+			ok = ok && pool->add_device_element("Connector", nextElement++, DEVICE_ID, Element::Type::Connector, connectorId);
+			add_property(connectorId, DDI::DeviceElementOffsetX, xOffsetMm);
+			add_property(connectorId, DDI::DeviceElementOffsetY, 0);
+			add_property(connectorId, DDI::DeviceElementOffsetZ, 0);
+			add_property(connectorId, DDI::ConnectorType, connectorType);
+		}
+
 		/// @brief A fan: a Function without sections, speed as DDI 46 (setpoint) and 47 (actual), in 1/s
 		void add_fan(std::int32_t revolutionsPerSecond)
 		{
@@ -270,6 +281,7 @@ namespace
 		if ("artemis" == preset)
 		{
 			PoolBuilder builder("Seeder, 3 dispensers", "VIART01", implement.name);
+			builder.add_connector(4000, 1); // trailed on the drawbar, 6 m ahead of the seeding units
 			for (int i = 1; i <= 3; i++)
 			{
 				builder.add_product("Seeder " + std::to_string(i), -2000, static_cast<std::uint16_t>(DDI::SetpointMassPerAreaApplicationRate), { 6000 });
