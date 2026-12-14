@@ -358,6 +358,149 @@ std::vector<SectionView> SectionMismatchTracker::update(const std::vector<bool> 
 	return views;
 }
 
+BoomRowsLayout layout_boom_rows(const std::vector<BoomInput> &booms, const std::vector<CellGeometry> &geometry, std::uint16_t barWidth, std::uint16_t areaHeight)
+{
+	BoomRowsLayout layout;
+	const std::size_t rows = (std::min)(booms.size(), MAX_BOOM_ROWS);
+	if (0 == rows)
+	{
+		return layout;
+	}
+	const auto pitch = static_cast<std::uint16_t>((std::min)(30, areaHeight / static_cast<int>(rows)));
+	layout.height = static_cast<std::uint16_t>(pitch > 8 ? pitch - 6 : pitch);
+
+	// To scale when every shown section has an offset and a width
+	std::int64_t left = 0;
+	std::int64_t right = 0;
+	bool toScale = true;
+	bool first = true;
+	for (std::size_t row = 0; row < rows && toScale; ++row)
+	{
+		for (std::size_t i = booms[row].firstSection; i < static_cast<std::size_t>(booms[row].firstSection) + booms[row].count; ++i)
+		{
+			if (i >= geometry.size() || !geometry[i].yOffset_mm || !geometry[i].width_mm || *geometry[i].width_mm <= 0)
+			{
+				toScale = false;
+				break;
+			}
+			const std::int64_t l = static_cast<std::int64_t>(*geometry[i].yOffset_mm) * 2 - *geometry[i].width_mm;
+			const std::int64_t r = static_cast<std::int64_t>(*geometry[i].yOffset_mm) * 2 + *geometry[i].width_mm;
+			left = first ? l : (std::min)(left, l);
+			right = first ? r : (std::max)(right, r);
+			first = false;
+		}
+	}
+	toScale = toScale && !first && right > left;
+	layout.toScale = toScale;
+
+	for (std::size_t row = 0; row + 1 < rows; ++row)
+	{
+		const auto &a = booms[row].xOffset_mm;
+		const auto &b = booms[row + 1].xOffset_mm;
+		// Booms in the same place (dispensers over one strip) have no gap to show
+		layout.gaps.push_back((a && b && *a != *b) ? format_metres(std::abs(*a - *b)) : "");
+	}
+	for (std::size_t row = 0; row < rows; ++row)
+	{
+		const auto &boom = booms[row];
+		layout.labels.push_back(boom.label);
+		const auto y = static_cast<std::int16_t>(row * pitch);
+		layout.rowY.push_back(y);
+		for (std::uint8_t n = 0; n < boom.count && layout.cells.size() < MAX_UI_SECTIONS; ++n)
+		{
+			const std::size_t section = static_cast<std::size_t>(boom.firstSection) + n;
+			std::int64_t x0;
+			std::int64_t x1;
+			if (toScale)
+			{
+				// Doubled millimetres keep the half widths exact
+				const std::int64_t l = static_cast<std::int64_t>(*geometry[section].yOffset_mm) * 2 - *geometry[section].width_mm;
+				const std::int64_t r = static_cast<std::int64_t>(*geometry[section].yOffset_mm) * 2 + *geometry[section].width_mm;
+				x0 = ((l - left) * barWidth + (right - left) / 2) / (right - left);
+				x1 = ((r - left) * barWidth + (right - left) / 2) / (right - left);
+			}
+			else
+			{
+				x0 = static_cast<std::int64_t>(n) * barWidth / boom.count;
+				x1 = static_cast<std::int64_t>(n + 1) * barWidth / boom.count;
+			}
+			const std::int64_t gap = boom.count > 16 ? 1 : 3;
+			BoomCell cell;
+			cell.section = static_cast<std::uint8_t>(section);
+			cell.x = static_cast<std::int16_t>(x0 + (gap > 1 ? 1 : 0));
+			cell.y = y;
+			cell.width = static_cast<std::uint16_t>((std::max)(x1 - x0 - gap, static_cast<std::int64_t>(2)));
+			layout.cells.push_back(cell);
+		}
+	}
+	return layout;
+}
+
+MountKind mount_kind(std::optional<std::int32_t> connectorType, std::optional<std::int32_t> hitchToBoomMm)
+{
+	// DDI 157: 1 drawbar, 4 hitch hook, 5 clevis, 6 piton, 7 CUNA, 8 ball, 10 pivot wagon hitch are towed;
+	// 2 and 3 are the three-point hitch, 0 unknown, 9 self-propelled
+	if (connectorType)
+	{
+		switch (*connectorType)
+		{
+			case 1:
+			case 4:
+			case 5:
+			case 6:
+			case 7:
+			case 8:
+			case 10:
+				return MountKind::Trailed;
+			default:
+				break;
+		}
+	}
+	return (hitchToBoomMm && *hitchToBoomMm > 0) ? MountKind::Front : MountKind::Rear;
+}
+
+MountLayout layout_mount(MountKind kind, std::optional<std::int32_t> hitchToBoomMm)
+{
+	constexpr std::int16_t TRACTOR = 56;
+	constexpr std::int16_t BOX = 36;
+	constexpr std::int16_t RING = 12;
+	constexpr std::int16_t GAP = 4;
+	constexpr auto WIDTH = static_cast<std::int16_t>(MOUNT_DIAGRAM_WIDTH);
+	const std::string distance = hitchToBoomMm ? format_metres(std::abs(*hitchToBoomMm)) : "";
+	MountLayout layout;
+	switch (kind)
+	{
+		case MountKind::Front:
+			layout.boxX = 0;
+			layout.tractorX = WIDTH - TRACTOR;
+			layout.line1X = BOX + GAP;
+			layout.line1Width = static_cast<std::uint16_t>(layout.tractorX - GAP - layout.line1X);
+			layout.text1 = distance;
+			break;
+		case MountKind::Rear:
+			layout.tractorX = 0;
+			layout.boxX = WIDTH - BOX;
+			layout.line1X = TRACTOR + GAP;
+			layout.line1Width = static_cast<std::uint16_t>(layout.boxX - GAP - layout.line1X);
+			layout.text1 = distance;
+			break;
+		case MountKind::Trailed:
+		{
+			layout.tractorX = 0;
+			layout.boxX = WIDTH - BOX;
+			layout.line1X = TRACTOR + GAP;
+			const auto ringX = static_cast<std::int16_t>(layout.line1X + 60);
+			layout.ringX = ringX;
+			layout.line1Width = static_cast<std::uint16_t>(ringX - GAP - layout.line1X);
+			layout.line2X = static_cast<std::int16_t>(ringX + RING + GAP);
+			layout.line2Width = static_cast<std::uint16_t>(layout.boxX - GAP - layout.line2X);
+			layout.text2 = distance;
+			break;
+		}
+	}
+	return layout;
+}
+
 BarLayout layout_bar(std::uint8_t sections, std::uint16_t barWidth)
 {
 	BarLayout layout;

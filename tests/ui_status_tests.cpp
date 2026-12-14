@@ -820,3 +820,138 @@ TEST(DeviceRows, TextsFit)
 	}
 	EXPECT_LE(devices_title(9, 10).size(), static_cast<std::size_t>(DevicesTitle_LEN));
 }
+
+namespace
+{
+	// The 6 m seeder of the virtual implement: fertiliser 2 x 3 m, seed 8 x 0.75 m, micro fertiliser 4 x 1.5 m
+	std::vector<CellGeometry> seeder_geometry()
+	{
+		std::vector<CellGeometry> geometry;
+		for (int i = 0; i < 2; ++i)
+		{
+			geometry.push_back({ -1500 + 3000 * i, 3000 });
+		}
+		for (int i = 0; i < 8; ++i)
+		{
+			geometry.push_back({ -2625 + 750 * i, 750 });
+		}
+		for (int i = 0; i < 4; ++i)
+		{
+			geometry.push_back({ -2250 + 1500 * i, 1500 });
+		}
+		return geometry;
+	}
+
+	std::vector<BoomInput> seeder_booms()
+	{
+		return { { "Fertiliser", 0, 2 }, { "Seed", 2, 8 }, { "Micro fert.", 10, 4 } };
+	}
+} // namespace
+
+TEST(BoomRowLayout, SeederRowsAreDrawnToScale)
+{
+	const auto layout = layout_boom_rows(seeder_booms(), seeder_geometry(), 325, 96);
+	ASSERT_TRUE(layout.toScale);
+	EXPECT_EQ((std::vector<std::string>{ "Fertiliser", "Seed", "Micro fert." }), layout.labels);
+	EXPECT_EQ((std::vector<std::int16_t>{ 0, 30, 60 }), layout.rowY);
+	EXPECT_EQ(24, layout.height);
+	ASSERT_EQ(14u, layout.cells.size());
+	// The left fertiliser half covers the first four seed rows and the first two micro strips
+	EXPECT_EQ(layout.cells[0].x, layout.cells[2].x);
+	EXPECT_EQ(layout.cells[0].x, layout.cells[10].x);
+	EXPECT_EQ(layout.cells[1].x, layout.cells[6].x);
+	EXPECT_EQ(layout.cells[1].x, layout.cells[12].x);
+	for (const auto &cell : layout.cells)
+	{
+		EXPECT_LE(cell.x + cell.width, 325);
+		EXPECT_EQ(layout.rowY[cell.section < 2 ? 0 : (cell.section < 10 ? 1 : 2)], cell.y);
+	}
+}
+
+TEST(BoomRowLayout, OneWideSectionSpansTheRowsUnderIt)
+{
+	// The Amazone: fertiliser 4.5 m in one, seed and micro fertiliser 6 x 0.75 m
+	std::vector<CellGeometry> geometry{ { 0, 4500 } };
+	for (int boom = 0; boom < 2; ++boom)
+	{
+		for (int i = 0; i < 6; ++i)
+		{
+			geometry.push_back({ -1875 + 750 * i, 750 });
+		}
+	}
+	const auto layout = layout_boom_rows({ { "Fertiliser", 0, 1 }, { "Seed", 1, 6 }, { "Micro", 7, 6 } }, geometry, 325, 96);
+	ASSERT_TRUE(layout.toScale);
+	EXPECT_EQ(1, layout.cells[0].x);
+	EXPECT_EQ(322, layout.cells[0].width); // 4.5 m is also the width of the six rows
+}
+
+TEST(BoomRowLayout, UnknownGeometrySplitsEachRowEvenly)
+{
+	auto geometry = seeder_geometry();
+	geometry[5].width_mm.reset();
+	const auto layout = layout_boom_rows(seeder_booms(), geometry, 325, 96);
+	EXPECT_FALSE(layout.toScale);
+	EXPECT_EQ(1, layout.cells[0].x);
+	EXPECT_EQ(159, layout.cells[0].width);
+	EXPECT_EQ(1, layout.cells[2].x);
+	EXPECT_EQ(37, layout.cells[2].width);
+}
+
+TEST(BoomRowLayout, ManyBoomsShrinkTheRowsAndStopAtTheLimit)
+{
+	std::vector<BoomInput> booms;
+	for (std::uint8_t i = 0; i < 8; ++i)
+	{
+		booms.push_back({ "Boom " + std::to_string(i + 1), i, 1 });
+	}
+	const auto layout = layout_boom_rows(booms, {}, 325, 96);
+	EXPECT_EQ(MAX_BOOM_ROWS, layout.labels.size());
+	EXPECT_EQ(MAX_BOOM_ROWS, layout.cells.size());
+	EXPECT_EQ(10, layout.height);
+	EXPECT_LE(layout.rowY.back() + layout.height, 96);
+	EXPECT_TRUE(layout_boom_rows({}, {}, 325, 96).cells.empty());
+}
+
+TEST(MountLayoutTest, KindFollowsTheConnectorAndTheBooms)
+{
+	EXPECT_EQ(MountKind::Rear, mount_kind(std::nullopt, -1500));
+	EXPECT_EQ(MountKind::Front, mount_kind(std::nullopt, 1500));
+	EXPECT_EQ(MountKind::Rear, mount_kind(3, -800));
+	EXPECT_EQ(MountKind::Front, mount_kind(3, 800));
+	EXPECT_EQ(MountKind::Trailed, mount_kind(1, -6000));
+	EXPECT_EQ(MountKind::Trailed, mount_kind(10, -6000));
+	EXPECT_EQ(MountKind::Rear, mount_kind(0, std::nullopt));
+}
+
+TEST(MountLayoutTest, PartsSitInTheOrderOfTheImplement)
+{
+	const auto front = layout_mount(MountKind::Front, 1500);
+	EXPECT_LT(front.boxX, front.line1X);
+	EXPECT_LT(front.line1X + front.line1Width, front.tractorX);
+	EXPECT_EQ("1.50 m", front.text1);
+	EXPECT_FALSE(front.ringX);
+
+	const auto rear = layout_mount(MountKind::Rear, -1500);
+	EXPECT_LT(rear.tractorX, rear.line1X);
+	EXPECT_LT(rear.line1X + rear.line1Width, rear.boxX);
+	EXPECT_EQ("1.50 m", rear.text1);
+
+	const auto trailed = layout_mount(MountKind::Trailed, -6000);
+	ASSERT_TRUE(trailed.ringX);
+	EXPECT_LT(trailed.line1X + trailed.line1Width, *trailed.ringX);
+	EXPECT_LT(*trailed.ringX, trailed.line2X);
+	EXPECT_LT(trailed.line2X + trailed.line2Width, trailed.boxX);
+	EXPECT_EQ("", trailed.text1);
+	EXPECT_EQ("6.00 m", trailed.text2);
+	EXPECT_LE(trailed.boxX + 36, MOUNT_DIAGRAM_WIDTH);
+	EXPECT_LE(format_metres(12500).size(), static_cast<std::size_t>(MountText1_LEN));
+}
+
+TEST(BoomRowLayout, GapsAreTheDistancesBetweenTheRows)
+{
+	auto booms = seeder_booms();
+	booms[0].xOffset_mm = -1500;
+	booms[1].xOffset_mm = -2400;
+	const auto layout = layout_boom_rows(booms, seeder_geometry(), 323, 96);
+	EXPECT_EQ((std::vector<std::string>{ "0.90 m", "" }), layout.gaps);
+}

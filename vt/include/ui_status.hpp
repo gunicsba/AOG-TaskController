@@ -112,6 +112,81 @@ struct BarLayout
 /// @brief Places the section boxes and their numbers across the bar.
 BarLayout layout_bar(std::uint8_t sections, std::uint16_t barWidth = 445);
 
+inline constexpr std::size_t MAX_BOOM_ROWS = 6;
+
+/// @brief One boom (a run of sections with its own section 1) of the shown implement
+struct BoomInput
+{
+	std::string label;
+	std::uint8_t firstSection = 0; ///< Index in the implement's flat section list
+	std::uint8_t count = 0;
+	std::optional<std::int32_t> xOffset_mm; ///< Fore+/aft- of the boom, for the gaps between the rows
+};
+
+/// @brief Lateral position of one section, left-/right+, as far as it is known
+struct CellGeometry
+{
+	std::optional<std::int32_t> yOffset_mm;
+	std::optional<std::int32_t> width_mm;
+};
+
+struct BoomCell
+{
+	std::uint8_t section = 0; ///< Index in the implement's flat section list
+	std::int16_t x = 0; ///< Relative to the left edge of the bars
+	std::int16_t y = 0; ///< Relative to the top of the first row
+	std::uint16_t width = 0;
+};
+
+struct BoomRowsLayout
+{
+	std::vector<std::string> labels; ///< One per row
+	std::vector<std::int16_t> rowY; ///< Top of each row
+	std::uint16_t height = 0; ///< Of every cell
+	std::vector<BoomCell> cells;
+	bool toScale = false; ///< true when the cells follow the sections' widths and offsets
+	std::vector<std::string> gaps; ///< Between row i and i + 1: their fore/aft distance, empty when not known
+};
+
+/// @brief How the implement hangs on the tractor, from its connector (DDI 157) and where its booms are
+enum class MountKind : std::uint8_t
+{
+	Rear,
+	Front,
+	Trailed
+};
+
+/// @param connectorType DDI 157 of the connector element, when there is one
+/// @param hitchToBoomMm fore+/aft- from the connector (or the reference point) to the nearest boom
+MountKind mount_kind(std::optional<std::int32_t> connectorType, std::optional<std::int32_t> hitchToBoomMm);
+
+/// @brief The mount diagram of the Sections page: the tractor seen from above with its front to the left,
+/// the implement as a box, a ring for a drawbar hitch and the distances over the lines. All x are relative to the
+/// diagram, which is MOUNT_DIAGRAM_WIDTH wide.
+struct MountLayout
+{
+	std::int16_t tractorX = 0;
+	std::int16_t boxX = 0;
+	std::optional<std::int16_t> ringX; ///< Only for a trailed implement
+	std::int16_t line1X = 0;
+	std::uint16_t line1Width = 0;
+	std::int16_t line2X = 0;
+	std::uint16_t line2Width = 0; ///< 0 when there is no second line
+	std::string text1;
+	std::string text2;
+};
+
+inline constexpr std::uint16_t MOUNT_DIAGRAM_WIDTH = 264;
+
+/// @param hitchToBoomMm distance from the hitch to the nearest boom; the tractor's own drawbar length is not in
+/// the DDOP, so a trailed implement's first line has no text
+MountLayout layout_mount(MountKind kind, std::optional<std::int32_t> hitchToBoomMm);
+
+/// @brief Places one row per boom, at most MAX_BOOM_ROWS and MAX_UI_SECTIONS cells.
+/// @details When every section's offset and width are known the cells are drawn to scale over the span of the
+/// whole implement, so a 4.5 m fertiliser bar lines up with the seed rows under it; otherwise each row is split evenly.
+BoomRowsLayout layout_boom_rows(const std::vector<BoomInput> &booms, const std::vector<CellGeometry> &geometry, std::uint16_t barWidth, std::uint16_t areaHeight);
+
 struct UiEvent
 {
 	std::string time, title, detail;
