@@ -1,0 +1,9 @@
+id: "a0c0de00"
+name: AOG Task Controller
+manufacturer: AgOpenGPS
+public: true
+render:
+  data_mask_size: 480
+  softkey_count: 6
+  softkey_width: 80
+  softkey_height: 60
