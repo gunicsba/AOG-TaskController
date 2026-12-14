@@ -9,6 +9,7 @@
 #include "element_hierarchy.hpp"
 #include "isobus/isobus/isobus_device_descriptor_object_pool.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdlib>
 #include <map>
@@ -133,7 +134,25 @@ namespace section_layout
 		std::vector<std::uint8_t> aogSectionForSection; ///< Implement section -> AOG section
 		std::uint8_t numberOfAogSections = 0;
 		bool grouped = false; ///< true when at least two sections share an AOG section
+		/// Per implement section, the AOG sections it follows (on while any of them is on). Empty unless a
+		/// section covers several narrower ones; then aogSectionForSection holds the first of them.
+		std::vector<std::vector<std::uint8_t>> coveredAogSections;
+		bool followsOtherImplement = false; ///< Mapped onto the AOG sections of another implement, see follow_reference()
 	};
+
+	/// @returns the AOG sections an implement section follows
+	inline std::vector<std::uint8_t> aog_sections_of(const AogSectionMap &map, std::size_t section)
+	{
+		if (section < map.coveredAogSections.size())
+		{
+			return map.coveredAogSections[section];
+		}
+		if (section < map.aogSectionForSection.size())
+		{
+			return { map.aogSectionForSection[section] };
+		}
+		return { static_cast<std::uint8_t>(section) };
+	}
 
 	/// @brief Identity mapping: implement section i is AOG section i
 	inline AogSectionMap identity_map(std::uint8_t numberOfSections)
@@ -188,6 +207,173 @@ namespace section_layout
 		}
 		map.numberOfAogSections = static_cast<std::uint8_t>(representative.size());
 		map.grouped = (map.numberOfAogSections < count);
+		return map;
+	}
+
+	/// @brief Like group_overlapping_sections, and a section whose strip holds narrower sections (a 3 m fertiliser
+	/// section over 75 cm seed rows) gets no AOG section of its own: it follows the AOG sections it covers.
+	/// @details After grouping equal strips, a strip is wider when another strip lies inside it (within
+	/// toleranceMm) and is narrower by more than toleranceMm. The AOG sections are the strips that hold no other
+	/// strip, numbered in the order their first section appears. A wider section follows every AOG section whose
+	/// strip overlaps its own by more than toleranceMm. Without such a section the result is the plain grouping.
+	inline AogSectionMap cover_sections(const std::vector<SectionGeometry> &sections, std::int32_t toleranceMm = 10)
+	{
+		const AogSectionMap grouped = group_overlapping_sections(sections, toleranceMm);
+		if (grouped.numberOfAogSections < 2)
+		{
+			return grouped;
+		}
+		for (const auto &section : sections)
+		{
+			if (!section.yOffset_mm || !section.width_mm || (*section.width_mm <= 0))
+			{
+				return grouped;
+			}
+		}
+
+		struct Strip
+		{
+			long long left = 0;
+			long long right = 0;
+		};
+		std::vector<Strip> strips(grouped.numberOfAogSections);
+		for (std::size_t i = 0; i < sections.size(); i++)
+		{
+			const long long y = *sections[i].yOffset_mm;
+			const long long w = *sections[i].width_mm;
+			strips[grouped.aogSectionForSection[i]] = { y - w / 2, y - w / 2 + w };
+		}
+		auto holds = [&](const Strip &outer, const Strip &inner) {
+			return (inner.left >= outer.left - toleranceMm) && (inner.right <= outer.right + toleranceMm) &&
+			  ((inner.right - inner.left) < (outer.right - outer.left) - toleranceMm);
+		};
+		std::vector<bool> wide(strips.size(), false);
+		bool anyWide = false;
+		for (std::size_t g = 0; g < strips.size(); g++)
+		{
+			for (std::size_t h = 0; h < strips.size() && !wide[g]; h++)
+			{
+				wide[g] = (g != h) && holds(strips[g], strips[h]);
+			}
+			anyWide = anyWide || wide[g];
+		}
+		if (!anyWide)
+		{
+			return grouped;
+		}
+
+		std::vector<int> aogOfStrip(strips.size(), -1);
+		std::uint8_t next = 0;
+		for (std::size_t i = 0; i < sections.size(); i++)
+		{
+			const auto g = grouped.aogSectionForSection[i];
+			if (!wide[g] && aogOfStrip[g] < 0)
+			{
+				aogOfStrip[g] = next++;
+			}
+		}
+
+		AogSectionMap map;
+		map.numberOfAogSections = next;
+		map.grouped = true;
+		for (std::size_t i = 0; i < sections.size(); i++)
+		{
+			const auto g = grouped.aogSectionForSection[i];
+			std::vector<std::uint8_t> covered;
+			if (!wide[g])
+			{
+				covered.push_back(static_cast<std::uint8_t>(aogOfStrip[g]));
+			}
+			else
+			{
+				for (std::size_t h = 0; h < strips.size(); h++)
+				{
+					const long long overlap = std::min(strips[g].right, strips[h].right) - std::max(strips[g].left, strips[h].left);
+					if (!wide[h] && overlap > toleranceMm)
+					{
+						covered.push_back(static_cast<std::uint8_t>(aogOfStrip[h]));
+					}
+				}
+				std::sort(covered.begin(), covered.end());
+			}
+			if (covered.empty())
+			{
+				return grouped; // not reached: a wider strip holds at least one narrowest strip
+			}
+			map.aogSectionForSection.push_back(covered.front());
+			map.coveredAogSections.push_back(covered);
+		}
+		return map;
+	}
+	/// @brief Maps the sections of a second implement onto the AOG sections of the one that reports to AOG
+	/// @details Each section follows every AOG section whose ground it overlaps, so a 6 m front tank in one
+	/// section follows all eight AOG sections of the seeder behind it. The AOG section's ground is that of the
+	/// reference sections that follow only it.
+	/// @returns an empty map when a section or AOG section has no known position, or a section overlaps none
+	inline AogSectionMap follow_reference(const std::vector<SectionGeometry> &sections,
+	                                      const std::vector<SectionGeometry> &reference,
+	                                      const AogSectionMap &referenceMap,
+	                                      std::int32_t toleranceMm = 10)
+	{
+		if (sections.empty() || 0 == referenceMap.numberOfAogSections || referenceMap.aogSectionForSection.size() != reference.size())
+		{
+			return {};
+		}
+		struct Strip
+		{
+			long long left = 0;
+			long long right = 0;
+			bool known = false;
+		};
+		std::vector<Strip> strips(referenceMap.numberOfAogSections);
+		for (std::size_t i = 0; i < reference.size(); i++)
+		{
+			const auto followed = aog_sections_of(referenceMap, i);
+			if (1 != followed.size() || followed.front() >= strips.size() || !reference[i].yOffset_mm || !reference[i].width_mm)
+			{
+				continue;
+			}
+			const long long left = *reference[i].yOffset_mm - *reference[i].width_mm / 2;
+			const long long right = left + *reference[i].width_mm;
+			auto &strip = strips[followed.front()];
+			strip.left = strip.known ? std::min(strip.left, left) : left;
+			strip.right = strip.known ? std::max(strip.right, right) : right;
+			strip.known = true;
+		}
+		for (const auto &strip : strips)
+		{
+			if (!strip.known)
+			{
+				return {};
+			}
+		}
+		AogSectionMap map;
+		map.numberOfAogSections = referenceMap.numberOfAogSections;
+		map.grouped = true;
+		map.followsOtherImplement = true;
+		for (const auto &section : sections)
+		{
+			if (!section.yOffset_mm || !section.width_mm || (*section.width_mm <= 0))
+			{
+				return {};
+			}
+			const long long left = *section.yOffset_mm - *section.width_mm / 2;
+			const long long right = left + *section.width_mm;
+			std::vector<std::uint8_t> covered;
+			for (std::size_t a = 0; a < strips.size(); a++)
+			{
+				if (std::min(right, strips[a].right) - std::max(left, strips[a].left) > toleranceMm)
+				{
+					covered.push_back(static_cast<std::uint8_t>(a));
+				}
+			}
+			if (covered.empty())
+			{
+				return {};
+			}
+			map.aogSectionForSection.push_back(covered.front());
+			map.coveredAogSections.push_back(covered);
+		}
 		return map;
 	}
 } // namespace section_layout

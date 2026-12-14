@@ -208,3 +208,136 @@ TEST(SectionLayoutGrouping, Int32ExtremesDoNotWrapIntoOneSection)
 	EXPECT_FALSE(map.grouped);
 	EXPECT_EQ(4, map.numberOfAogSections);
 }
+
+namespace
+{
+	using section_layout::aog_sections_of;
+	using section_layout::cover_sections;
+	using section_layout::SectionGeometry;
+	using Followed = std::vector<std::vector<std::uint8_t>>;
+
+	// Sections of the given width side by side, centred on the implement, left to right
+	std::vector<SectionGeometry> row_of(int count, std::int32_t width)
+	{
+		std::vector<SectionGeometry> sections;
+		for (int i = 0; i < count; i++)
+		{
+			sections.push_back({ -width * count / 2 + width / 2 + i * width, width });
+		}
+		return sections;
+	}
+
+	std::vector<SectionGeometry> join(std::initializer_list<std::vector<SectionGeometry>> parts)
+	{
+		std::vector<SectionGeometry> all;
+		for (const auto &part : parts)
+		{
+			all.insert(all.end(), part.begin(), part.end());
+		}
+		return all;
+	}
+
+	Followed followed(const section_layout::AogSectionMap &map, std::size_t sections)
+	{
+		Followed result;
+		for (std::size_t i = 0; i < sections; i++)
+		{
+			result.push_back(aog_sections_of(map, i));
+		}
+		return result;
+	}
+} // namespace
+
+TEST(CoverSections, SeederWithThreeProductsFollowsTheSeedRows)
+{
+	// 6 m: fertiliser 2 x 3 m, seed 8 x 75 cm, micro fertiliser 4 x 1.5 m
+	const auto sections = join({ row_of(2, 3000), row_of(8, 750), row_of(4, 1500) });
+	const auto map = cover_sections(sections);
+
+	EXPECT_EQ(8, map.numberOfAogSections) << "the seed rows are the narrowest strips";
+	EXPECT_TRUE(map.grouped);
+	const Followed expected = { { 0, 1, 2, 3 }, { 4, 5, 6, 7 }, { 0 }, { 1 }, { 2 }, { 3 }, { 4 }, { 5 }, { 6 }, { 7 }, { 0, 1 }, { 2, 3 }, { 4, 5 }, { 6, 7 } };
+	EXPECT_EQ(expected, followed(map, sections.size()));
+	EXPECT_EQ(4, map.aogSectionForSection[1]) << "a wider section reports its first covered AOG section";
+}
+
+TEST(CoverSections, FertiliserOverTwoRowsOfSixFollowsAllOfThem)
+{
+	// 4.5 m: fertiliser in one section, seed and micro fertiliser 6 x 75 cm each on the same rows
+	const auto sections = join({ row_of(1, 4500), row_of(6, 750), row_of(6, 750) });
+	const auto map = cover_sections(sections);
+
+	EXPECT_EQ(6, map.numberOfAogSections);
+	const Followed expected = { { 0, 1, 2, 3, 4, 5 }, { 0 }, { 1 }, { 2 }, { 3 }, { 4 }, { 5 }, { 0 }, { 1 }, { 2 }, { 3 }, { 4 }, { 5 } };
+	EXPECT_EQ(expected, followed(map, sections.size()));
+}
+
+TEST(CoverSections, WithoutAWiderSectionItIsThePlainGrouping)
+{
+	const auto same = join({ row_of(1, 6000), row_of(1, 6000), row_of(1, 6000) });
+	const auto map = cover_sections(same);
+	EXPECT_EQ(1, map.numberOfAogSections) << "three dispensers on one strip";
+	EXPECT_TRUE(map.coveredAogSections.empty());
+
+	// Two rows shifted by half a section: neither strip holds the other
+	std::vector<SectionGeometry> shifted = row_of(4, 1000);
+	for (auto section : row_of(4, 1000))
+	{
+		shifted.push_back({ *section.yOffset_mm + 500, section.width_mm });
+	}
+	const auto plain = section_layout::group_overlapping_sections(shifted);
+	const auto covered = cover_sections(shifted);
+	EXPECT_EQ(plain.aogSectionForSection, covered.aogSectionForSection);
+	EXPECT_EQ(plain.numberOfAogSections, covered.numberOfAogSections);
+	EXPECT_TRUE(covered.coveredAogSections.empty());
+}
+
+TEST(CoverSections, UnknownGeometryKeepsTheIdentityMapping)
+{
+	auto sections = join({ row_of(1, 3000), row_of(4, 750) });
+	sections[2].width_mm.reset();
+	const auto map = cover_sections(sections);
+	EXPECT_FALSE(map.grouped);
+	EXPECT_EQ(5, map.numberOfAogSections);
+	EXPECT_TRUE(map.coveredAogSections.empty());
+}
+
+TEST(FollowReference, FrontTankFollowsEveryAogSectionOfTheSeeder)
+{
+	using section_layout::SectionGeometry;
+	std::vector<SectionGeometry> seeder;
+	for (int i = 0; i < 2; ++i)
+	{
+		seeder.push_back({ -1500 + 3000 * i, 3000 });
+	}
+	for (int i = 0; i < 8; ++i)
+	{
+		seeder.push_back({ -2625 + 750 * i, 750 });
+	}
+	for (int i = 0; i < 4; ++i)
+	{
+		seeder.push_back({ -2250 + 1500 * i, 1500 });
+	}
+	const auto seederMap = section_layout::cover_sections(seeder);
+	ASSERT_EQ(8, seederMap.numberOfAogSections);
+
+	const auto front = section_layout::follow_reference({ { 0, 6000 } }, seeder, seederMap);
+	ASSERT_EQ(1u, front.aogSectionForSection.size());
+	EXPECT_EQ(8, front.numberOfAogSections);
+	EXPECT_TRUE(front.followsOtherImplement);
+	EXPECT_EQ((std::vector<std::uint8_t>{ 0, 1, 2, 3, 4, 5, 6, 7 }), section_layout::aog_sections_of(front, 0));
+
+	const auto half = section_layout::follow_reference({ { -1500, 3000 }, { 1500, 3000 } }, seeder, seederMap);
+	EXPECT_EQ((std::vector<std::uint8_t>{ 0, 1, 2, 3 }), section_layout::aog_sections_of(half, 0));
+	EXPECT_EQ((std::vector<std::uint8_t>{ 4, 5, 6, 7 }), section_layout::aog_sections_of(half, 1));
+}
+
+TEST(FollowReference, UnknownOrOutsideGeometryGivesNoMap)
+{
+	using section_layout::SectionGeometry;
+	const std::vector<SectionGeometry> seeder{ { -375, 750 }, { 375, 750 } };
+	const auto seederMap = section_layout::identity_map(2);
+	EXPECT_TRUE(section_layout::follow_reference({ { std::nullopt, 6000 } }, seeder, seederMap).aogSectionForSection.empty());
+	EXPECT_TRUE(section_layout::follow_reference({ { 10000, 1000 } }, seeder, seederMap).aogSectionForSection.empty());
+	EXPECT_EQ(2u, section_layout::follow_reference({ { 0, 1500 } }, seeder, seederMap).coveredAogSections.front().size());
+}

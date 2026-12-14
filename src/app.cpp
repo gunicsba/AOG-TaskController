@@ -1100,7 +1100,11 @@ bool Application::update()
 					continue;
 				}
 				std::ostringstream message;
-				message << "Implement: " << implement.displayName << " (" << static_cast<int>(implement.sections) << " sections";
+				message << "Implement: " << implement.displayName << " (" << static_cast<int>(implement.aogSections) << " sections";
+				if (implement.aogSections != implement.sections)
+				{
+					message << " from " << static_cast<int>(implement.sections);
+				}
 				if (implement.widthMm > 0)
 				{
 					message << ", " << format_metres(implement.widthMm);
@@ -1139,18 +1143,31 @@ bool Application::update()
 		// While quiet the implements are reconnecting and their reports are discarded: report no sections,
 		// so AOG maps coverage on its own instead of from the last known states
 		const bool tcQuietNow = is_tc_quiet();
-		for (auto &client : tcServer->get_clients())
+		// One status per cycle: from the implement that gives AOG the most sections. Each implement sending its
+		// own made AOG flip between them every 100 ms (#137); the others follow the same AOG sections.
+		// get_clients() returns a copy: keep it alive while its entries are used
+		auto clients = tcServer->get_clients();
+		ClientState *reporting = nullptr;
+		std::shared_ptr<isobus::ControlFunction> reportingCF;
+		for (auto &client : clients)
 		{
-			if (tcQuietNow)
-			{
-				break;
-			}
-			auto &state = client.second;
-
-			if (state.get_number_of_sections() == 0)
+			auto &candidate = client.second;
+			if (tcQuietNow || candidate.get_number_of_sections() == 0)
 			{
 				continue;
 			}
+			// An implement that already follows another one's AOG sections does not count its borrowed ones
+			const auto own = [](const ClientState &client) { return client.get_aog_section_map().followsOtherImplement ? 0 : client.get_number_of_aog_sections(); };
+			if (!reporting || own(candidate) > own(*reporting))
+			{
+				reporting = &candidate;
+				reportingCF = client.first;
+			}
+		}
+		if (reporting)
+		{
+			auto &state = *reporting;
+			tcServer->follow_reporting_implement(reportingCF);
 
 			anyClientWithSections = true;
 
@@ -1543,6 +1560,7 @@ Application::ImplementDetails Application::derive_implement_details(ClientState 
 {
 	ImplementDetails details;
 	details.sections = state.get_number_of_sections();
+	details.aogSections = state.get_number_of_aog_sections();
 	auto &pool = state.get_pool();
 	// Some implements leave the designators empty (the Kverneland E-COM sim does): fall back to the root
 	// element's designator, then to the device class from the NAME the implement put in its DDOP.

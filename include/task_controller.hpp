@@ -334,6 +334,10 @@ public:
 	void set_proposed_aog_section_map(const section_layout::AogSectionMap &map);
 	const section_layout::AogSectionMap &get_proposed_aog_section_map() const;
 	std::uint8_t get_aog_section_for_section(std::uint8_t section) const;
+	/// @brief The AOG sections a section follows: one, or several when it covers narrower sections
+	std::vector<std::uint8_t> get_aog_sections_for_section(std::uint8_t section) const;
+	/// @brief Whether AOG asks for any of the AOG sections this section follows
+	bool is_section_demanded(std::uint8_t section, const std::vector<bool> &aogDemand) const;
 	std::uint8_t get_number_of_aog_sections() const;
 	/// @brief Whether any implement section in this AOG section is on
 	bool is_aog_section_on(std::uint8_t aogSection) const;
@@ -417,6 +421,9 @@ public:
 	/// @brief Commands every section off on every client in automatic. Clients in manual are left alone.
 	/// @details AOG's next section demand turns sections on again.
 	void turn_all_sections_off();
+	/// @brief Makes every other implement with sections follow the AOG sections of the one that reports to AOG
+	/// @param reportingClient the implement whose sections AOG sees
+	void follow_reporting_implement(std::shared_ptr<isobus::ControlFunction> reportingClient);
 
 	/// @brief Sets whether implements are switched to section control when they connect (settings: sectionControlOnConnect).
 	/// @details When on, section control starts enabled for implements that connect before AOG asks for a state.
