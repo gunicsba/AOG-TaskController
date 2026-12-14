@@ -128,11 +128,13 @@ aog_tc_add_test(
 # A stack TaskControllerClient connected to MyTCServer over a virtual CAN bus on
 # a fake clock, one parameterized case per pool shape. The TC reads its settings
 # from the config directory, so it gets one of its own instead of the
-# developer's.
+# developer's. The cases share that directory (stored rate assignments), so
+# RESOURCE_LOCK keeps ctest -j from running two at once.
 aog_tc_add_test(
   tc_virtual_implement_tests
   SOURCES
   tc_virtual_implement_tests.cpp
+  timer_resolution.cpp
   ${AOG_TC_ROOT}/src/task_controller.cpp
   ${AOG_TC_ROOT}/src/settings.cpp
   ${AOG_TC_ROOT}/src/async_log.cpp
@@ -148,7 +150,13 @@ aog_tc_add_test(
   TIMEOUT
   60
   ENVIRONMENT
-  "XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/tc_virtual_implement_config")
+  "XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/tc_virtual_implement_config"
+  RESOURCE_LOCK
+  tc_virtual_implement_config)
+if(WIN32)
+  # winmm: timeBeginPeriod (timer_resolution.cpp).
+  target_link_libraries(tc_virtual_implement_tests PRIVATE winmm)
+endif()
 
 # The real pool must pass, and a deliberately broken one must be caught.
 aog_tc_add_test(
