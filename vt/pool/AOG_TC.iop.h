@@ -167,7 +167,7 @@
 #define HomeWidth_LEN 56
 #define HomeHint_LEN 168
 #define SectionsTitle_LEN 12
-#define SectionsName_LEN 15
+#define SectionsName_LEN 40
 #define SectionsOffset_LEN 81
 #define SectionsWidth_LEN 56
 #define SectionsHint_LEN 168

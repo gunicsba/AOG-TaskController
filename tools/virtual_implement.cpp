@@ -9,12 +9,12 @@
  * the bus together. A --ddop file is a binary DDOP, e.g. one the TC saved under received/. Its NAME gets a new
  * identity number so it does not clash with the machine it came from.
  *
- * Presets:
- *   amazone  fertiliser over 4.5 m in one section, then seed and micro fertiliser, 6 rows of 75 cm each, and a fan
+ * Presets are synthetic: they are made up to exercise the TC, not copied from a machine. For a real machine, load
+ * its DDOP with --ddop (e.g. from AgIsoObjectPoolCollection). Like most real DDOPs, the products are named on Bin
+ * elements; the seeder leaves its Function designators empty, as the Kverneland DDOPs do.
  *   artemis  three dispensers, each one 6 m section over the same strip
  *   fronttank  a front-mounted tank: one 6 m section ahead of the tractor
- *   seeder   6 m with three products and different section counts: fertiliser 2 x 3 m, seed 8 x 75 cm, micro 4 x 1.5 m,
- *            and a fan
+ *   seeder   6 m with three products and different section counts: 2 x 3 m, 8 x 75 cm and 4 x 1.5 m, and a fan
  *
  * A fan is a Function without sections with DDI 46 (setpoint count per time, 1/s) and 47 (actual), starting at 70/s.
  *
@@ -150,7 +150,9 @@ namespace
 
 		/// @param rateDdi the settable rate setpoint (DDI 1, 6 or 11); its actual is the next DDI
 		/// @param sectionWidthsMm one entry per section, left to right; they sit side by side, centred on the boom
-		void add_product(const std::string &designator, std::int32_t xOffsetMm, std::uint16_t rateDdi, const std::vector<std::int32_t> &sectionWidthsMm)
+		/// @param designator the Function's designator, may be empty
+		/// @param binDesignator when not empty, a Bin element with this designator is added under the Function
+		void add_product(const std::string &designator, std::int32_t xOffsetMm, std::uint16_t rateDdi, const std::vector<std::int32_t> &sectionWidthsMm, const std::string &binDesignator = "")
 		{
 			const std::uint16_t functionId = nextId++;
 			const std::uint16_t functionNumber = nextElement++;
@@ -160,6 +162,10 @@ namespace
 				total += width;
 			}
 			ok = ok && pool->add_device_element(designator, functionNumber, DEVICE_ID, Element::Type::Function, functionId);
+			if (!binDesignator.empty())
+			{
+				ok = ok && pool->add_device_element(binDesignator, nextElement++, functionId, Element::Type::Bin, nextId++);
+			}
 			add_process_data(functionId, DDI::SectionControlState, true);
 			add_process_data(functionId, DDI::SetpointWorkState, true);
 			add_process_data(functionId, DDI::ActualWorkState, false);
@@ -266,18 +272,6 @@ namespace
 	bool build_preset(const std::string &preset, Implement &implement, std::uint32_t identity)
 	{
 		implement.name = implement_name(4, identity);
-		if ("amazone" == preset)
-		{
-			PoolBuilder builder("Seeder + fertiliser", "VIAMZ01", implement.name);
-			const std::vector<std::int32_t> rows(6, 750);
-			builder.add_product("Fertiliser", -1500, static_cast<std::uint16_t>(DDI::SetpointMassPerAreaApplicationRate), { 4500 });
-			builder.add_product("Seed", -2500, static_cast<std::uint16_t>(DDI::SetpointCountPerAreaApplicationRate), rows);
-			builder.add_product("Micro fertiliser", -2400, static_cast<std::uint16_t>(DDI::SetpointMassPerAreaApplicationRate), rows);
-			builder.add_fan(FAN_REVOLUTIONS_PER_SECOND);
-			implement.pool = builder.pool;
-			implement.values = builder.initialValues;
-			return builder.ok;
-		}
 		if ("artemis" == preset)
 		{
 			PoolBuilder builder("Seeder, 3 dispensers", "VIART01", implement.name);
@@ -302,15 +296,15 @@ namespace
 		if ("seeder" == preset)
 		{
 			PoolBuilder builder("Seeder 6 m", "VISDR01", implement.name);
-			builder.add_product("Fertiliser", -1500, static_cast<std::uint16_t>(DDI::SetpointMassPerAreaApplicationRate), { 3000, 3000 });
-			builder.add_product("Seed", -2500, static_cast<std::uint16_t>(DDI::SetpointCountPerAreaApplicationRate), std::vector<std::int32_t>(8, 750));
-			builder.add_product("Micro fertiliser", -2400, static_cast<std::uint16_t>(DDI::SetpointMassPerAreaApplicationRate), std::vector<std::int32_t>(4, 1500));
+			builder.add_product("", -1500, static_cast<std::uint16_t>(DDI::SetpointMassPerAreaApplicationRate), { 3000, 3000 }, "Product 1");
+			builder.add_product("", -2500, static_cast<std::uint16_t>(DDI::SetpointCountPerAreaApplicationRate), std::vector<std::int32_t>(8, 750), "Product 2");
+			builder.add_product("", -2400, static_cast<std::uint16_t>(DDI::SetpointMassPerAreaApplicationRate), std::vector<std::int32_t>(4, 1500), "Product 3");
 			builder.add_fan(FAN_REVOLUTIONS_PER_SECOND);
 			implement.pool = builder.pool;
 			implement.values = builder.initialValues;
 			return builder.ok;
 		}
-		std::cout << "Unknown preset " << preset << " (amazone, artemis, fronttank, seeder)" << std::endl;
+		std::cout << "Unknown preset " << preset << " (artemis, fronttank, seeder)" << std::endl;
 		return false;
 	}
 
@@ -411,7 +405,7 @@ int main(int argc, char **argv)
 		}
 		else
 		{
-			std::cout << "Usage: aog_virtual_implement --can_adapter=<driver> --can_channel=<channel> (--ddop=<file> | --preset=amazone|artemis|fronttank|seeder)..." << std::endl;
+			std::cout << "Usage: aog_virtual_implement --can_adapter=<driver> --can_channel=<channel> (--ddop=<file> | --preset=artemis|fronttank|seeder)..." << std::endl;
 			return 3;
 		}
 	}

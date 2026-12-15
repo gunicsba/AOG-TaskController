@@ -126,10 +126,29 @@ namespace
 		return std::nullopt;
 	}
 
-	/// @returns the designator of the device element with the given element number, or of its parent when it has none
+	/// @returns a label for the device element with the given element number: its designator; when that is empty,
+	/// the designator of a Bin element under it (real DDOPs name the product on the Bin); else its parent's designator
 	std::string element_label(isobus::DeviceDescriptorObjectPool &pool, std::uint16_t elementNumber)
 	{
 		using namespace isobus::task_controller_object;
+		std::shared_ptr<DeviceElementObject> element;
+		for (std::uint16_t i = 0; i < pool.size() && !element; ++i)
+		{
+			const auto object = pool.get_object_by_index(i);
+			if (object && ObjectTypes::DeviceElement == object->get_object_type() &&
+			    std::static_pointer_cast<DeviceElementObject>(object)->get_element_number() == elementNumber)
+			{
+				element = std::static_pointer_cast<DeviceElementObject>(object);
+			}
+		}
+		if (!element)
+		{
+			return "";
+		}
+		if (!element->get_designator().empty())
+		{
+			return element->get_designator();
+		}
 		for (std::uint16_t i = 0; i < pool.size(); ++i)
 		{
 			const auto object = pool.get_object_by_index(i);
@@ -137,20 +156,16 @@ namespace
 			{
 				continue;
 			}
-			const auto element = std::static_pointer_cast<DeviceElementObject>(object);
-			if (element->get_element_number() != elementNumber)
+			const auto child = std::static_pointer_cast<DeviceElementObject>(object);
+			if (DeviceElementObject::Type::Bin == child->get_type() && child->get_parent_object() == element->get_object_id() && !child->get_designator().empty())
 			{
-				continue;
+				return child->get_designator();
 			}
-			if (!element->get_designator().empty())
-			{
-				return element->get_designator();
-			}
-			const auto parent = pool.get_object_by_id(element->get_parent_object());
-			if (parent && ObjectTypes::DeviceElement == parent->get_object_type())
-			{
-				return std::static_pointer_cast<DeviceElementObject>(parent)->get_designator();
-			}
+		}
+		const auto parent = pool.get_object_by_id(element->get_parent_object());
+		if (parent && ObjectTypes::DeviceElement == parent->get_object_type())
+		{
+			return std::static_pointer_cast<DeviceElementObject>(parent)->get_designator();
 		}
 		return "";
 	}
@@ -1050,7 +1065,7 @@ void Application::layout_vt_bars(std::uint8_t homeSections, std::uint8_t section
 		std::uint16_t blockOn, blockOff, blockShouldOn, markShouldOn, blockShouldOff, markShouldOff, blockManual, slot0;
 	} bars[] = {
 		{ MaskHome, 306, 30, HomeGlyphOn, HomeGlyphOff, HomeGlyphShouldOn, HomeGlyphShouldOff, HomeGlyphManual, HomeGlyphOnBlock, HomeGlyphOffBlock, HomeGlyphShouldOnBlock, HomeGlyphShouldOnMark, HomeGlyphShouldOffBlock, HomeGlyphShouldOffMark, HomeGlyphManualBlock, HomeSlot0 },
-		{ MaskSections, 166, 40, SectionsGlyphOn, SectionsGlyphOff, SectionsGlyphShouldOn, SectionsGlyphShouldOff, SectionsGlyphManual, SectionsGlyphOnBlock, SectionsGlyphOffBlock, SectionsGlyphShouldOnBlock, SectionsGlyphShouldOnMark, SectionsGlyphShouldOffBlock, SectionsGlyphShouldOffMark, SectionsGlyphManualBlock, SectionsSlot0 }
+		{ MaskSections, 190, 40, SectionsGlyphOn, SectionsGlyphOff, SectionsGlyphShouldOn, SectionsGlyphShouldOff, SectionsGlyphManual, SectionsGlyphOnBlock, SectionsGlyphOffBlock, SectionsGlyphShouldOnBlock, SectionsGlyphShouldOnMark, SectionsGlyphShouldOffBlock, SectionsGlyphShouldOffMark, SectionsGlyphManualBlock, SectionsSlot0 }
 	};
 	for (const auto &bar : bars)
 	{
@@ -1092,12 +1107,12 @@ void Application::layout_vt_bars(std::uint8_t homeSections, std::uint8_t section
 			const auto x = static_cast<std::int16_t>(16 + layout.x[i] + width / 2 - 12);
 			ok &= vtCommands->attribute(SectionsNumber0 + i, FONT_ATTRIBUTE, layout.numbersInside ? FontNumberLarge : FontNumberSmall);
 			ok &= vtCommands->size(SectionsNumber0 + i, 24, layout.numbersInside ? 16 : 12);
-			ok &= vtCommands->position(SectionsNumber0 + i, MaskSections, x, layout.numbersInside ? 178 : 208);
+			ok &= vtCommands->position(SectionsNumber0 + i, MaskSections, x, layout.numbersInside ? 202 : 232);
 		}
 		ok &= vtCommands->string(SectionsNumber0 + i, labelled ? std::to_string(i + 1) : "", SectionsNumber0_LEN);
 	}
 	const bool numbersBelow = !sectionsBoomRows && sections > 0 && !layout.numbersInside;
-	ok &= vtCommands->position(SectionsWidth, MaskSections, 16, numbersBelow ? 222 : 214);
+	ok &= vtCommands->position(SectionsWidth, MaskSections, 16, numbersBelow ? 246 : 238);
 
 	if (developerMode.is_on())
 	{
