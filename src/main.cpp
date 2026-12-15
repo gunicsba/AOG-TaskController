@@ -301,7 +301,7 @@ static std::shared_ptr<isobus::CANHardwarePlugin> create_can_driver(const Argume
 			return std::make_shared<isobus::CandleLightWindowsPlugin>(static_cast<std::uint8_t>(std::max(adapterNumber, 1) - 1));
 		}
 #endif
-#if defined(ISOBUS_PROEMION_AVAILABLE)
+#if defined(ISOBUS_PROEMIONCANLINK_AVAILABLE)
 		case CANAdapter::ADAPTER_PROEMION_CANLINK:
 		{
 			// Proemion Byte Command Protocol over TCP. The channel is the device's IP[:port] or host name
