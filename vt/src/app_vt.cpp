@@ -67,9 +67,12 @@ namespace
 		return withSections.empty() ? clients.begin() : withSections[page % withSections.size()];
 	}
 
-	std::optional<std::int32_t> connector_property(isobus::DeviceDescriptorObjectPool &pool, isobus::DataDescriptionIndex ddi)
+	/// @returns a property of the implement's connector: its value in the DDOP, else the value the implement reported
+	/// when the DDOP declares it as process data
+	std::optional<std::int32_t> connector_property(ClientState &implement, isobus::DataDescriptionIndex ddi)
 	{
 		using namespace isobus::task_controller_object;
+		auto &pool = implement.get_pool();
 		for (std::uint16_t i = 0; i < pool.size(); ++i)
 		{
 			const auto object = pool.get_object_by_index(i);
@@ -94,18 +97,28 @@ namespace
 					}
 				}
 			}
-			return std::nullopt;
+			return implement.get_reported_value(element->get_element_number(), static_cast<std::uint16_t>(ddi));
 		}
 		return std::nullopt;
 	}
 
-	std::optional<std::int32_t> connector_x_mm(isobus::DeviceDescriptorObjectPool &pool)
+	std::optional<std::int32_t> connector_x_mm(ClientState &implement)
 	{
-		return connector_property(pool, isobus::DataDescriptionIndex::DeviceElementOffsetX);
+		return connector_property(implement, isobus::DataDescriptionIndex::DeviceElementOffsetX);
+	}
+
+	/// @returns the fore/aft offset of a boom: from the DDOP, else as the implement reported it
+	std::optional<std::int32_t> boom_x_mm(const isobus::DeviceDescriptorObjectPoolHelper::Boom &boom, const ClientState &implement)
+	{
+		if (boom.xOffset_mm)
+		{
+			return boom.xOffset_mm.get();
+		}
+		return implement.get_reported_value(boom.elementNumber, static_cast<std::uint16_t>(isobus::DataDescriptionIndex::DeviceElementOffsetX));
 	}
 
 	/// @returns the fore/aft offset of the boom that is, or holds, the given element
-	std::optional<std::int32_t> boom_x_mm(const isobus::DeviceDescriptorObjectPoolHelper::Implement &geometry, std::uint16_t elementNumber)
+	std::optional<std::int32_t> boom_x_mm(const isobus::DeviceDescriptorObjectPoolHelper::Implement &geometry, std::uint16_t elementNumber, const ClientState &implement)
 	{
 		for (const auto &boom : geometry.booms)
 		{
@@ -120,7 +133,7 @@ namespace
 			}
 			if (holds)
 			{
-				return boom.xOffset_mm ? std::optional<std::int32_t>(boom.xOffset_mm.get()) : std::nullopt;
+				return boom_x_mm(boom, implement);
 			}
 		}
 		return std::nullopt;
@@ -226,7 +239,7 @@ namespace
 			}
 			boom.firstSection = owner.firstSection;
 			boom.count = owner.count;
-			boom.xOffset_mm = boom_x_mm(geometry, owner.elementNumber);
+			boom.xOffset_mm = boom_x_mm(geometry, owner.elementNumber, implement);
 			booms.push_back(boom);
 		}
 		// Front to back when every boom has its place, so the gaps between the rows are the distances
@@ -1005,17 +1018,18 @@ void Application::update_vt_sections(const UiStatus &status, ClientState *implem
 	{
 		auto &pool = implement->get_pool();
 		const auto geometry = isobus::DeviceDescriptorObjectPoolHelper::get_implement_geometry(pool);
-		const std::int32_t connectorX = connector_x_mm(pool).value_or(0);
-		connectorType = connector_property(pool, isobus::DataDescriptionIndex::ConnectorType);
+		const std::int32_t connectorX = connector_x_mm(*implement).value_or(0);
+		connectorType = connector_property(*implement, isobus::DataDescriptionIndex::ConnectorType);
 		// The boom nearest to the hitch is where the implement starts
 		std::optional<std::int32_t> boomY;
 		for (const auto &boom : geometry.booms)
 		{
-			if (!boom.xOffset_mm || (boom.sections.empty() && boom.subBooms.empty()))
+			const auto boomX = boom_x_mm(boom, *implement);
+			if (!boomX || (boom.sections.empty() && boom.subBooms.empty()))
 			{
 				continue;
 			}
-			const std::int32_t fromHitch = boom.xOffset_mm.get() - connectorX;
+			const std::int32_t fromHitch = *boomX - connectorX;
 			if (!hitchToBoom || std::abs(fromHitch) < std::abs(*hitchToBoom))
 			{
 				hitchToBoom = fromHitch;
@@ -1030,10 +1044,35 @@ void Application::update_vt_sections(const UiStatus &status, ClientState *implem
 			{
 				width += (width.empty() ? "" : ", ") + format_metres(std::abs(*boomY)) + (*boomY > 0 ? " right" : " left");
 			}
+			// The manufacturer's turn on/off times, from the booms or the device as the implement reported them
+			std::vector<std::int32_t> onMs;
+			std::vector<std::int32_t> offMs;
+			for (std::uint16_t i = 0; i < pool.size(); ++i)
+			{
+				const auto object = pool.get_object_by_index(i);
+				if (!object || isobus::task_controller_object::ObjectTypes::DeviceElement != object->get_object_type())
+				{
+					continue;
+				}
+				const auto elementNumber = std::static_pointer_cast<isobus::task_controller_object::DeviceElementObject>(object)->get_element_number();
+				if (const auto on = implement->get_reported_value(elementNumber, static_cast<std::uint16_t>(isobus::DataDescriptionIndex::SCSetpointTurnOnTime)))
+				{
+					onMs.push_back(*on);
+				}
+				if (const auto off = implement->get_reported_value(elementNumber, static_cast<std::uint16_t>(isobus::DataDescriptionIndex::SCSetpointTurnOffTime)))
+				{
+					offMs.push_back(*off);
+				}
+			}
+			const std::string times = turn_times_text(onMs, offMs);
+			if (!times.empty())
+			{
+				width += (width.empty() ? "" : " · ") + times;
+			}
 		}
 	}
 	vtCommands->string(SectionsName, shorten(status.implement.text, SectionsName_LEN), SectionsName_LEN);
-	vtCommands->string(SectionsWidth, width, SectionsWidth_LEN);
+	vtCommands->string(SectionsWidth, to_latin1(width), SectionsWidth_LEN);
 
 	const MountLayout mount = layout_mount(mount_kind(connectorType, hitchToBoom), hitchToBoom);
 	vtCommands->shown(MountDiagram, nullptr != implement);

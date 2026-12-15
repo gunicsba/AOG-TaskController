@@ -1628,6 +1628,25 @@ Application::ImplementDetails Application::derive_implement_details(ClientState 
 		details.widthMm = std::max(details.widthMm, boomWidthMillimetres);
 	}
 
+	// Section geometry the implement reported (the DDOP may give it only as process data): the span from the
+	// leftmost to the rightmost section edge, which also holds when booms overlap
+	std::optional<std::int32_t> left;
+	std::optional<std::int32_t> right;
+	for (const auto &section : state.get_section_geometry())
+	{
+		if (section.yOffset_mm && section.width_mm)
+		{
+			const std::int32_t l = *section.yOffset_mm - *section.width_mm / 2;
+			const std::int32_t r = *section.yOffset_mm + *section.width_mm / 2;
+			left = left ? std::min(*left, l) : l;
+			right = right ? std::max(*right, r) : r;
+		}
+	}
+	if (left && right && (*right > *left))
+	{
+		details.widthMm = *right - *left;
+	}
+
 	return details;
 }
 

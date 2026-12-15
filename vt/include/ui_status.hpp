@@ -217,6 +217,10 @@ std::string shorten(std::string text, std::size_t capacity);
 /// @returns e.g. "Rev 3.0 km/h" for a negative speed
 std::string format_speed(std::int32_t mmPerS);
 std::string format_metres(std::int32_t mm);
+
+/// @brief The manufacturer's section turn on/off times (DDI 205/206, ms) as "on 1.2 s, off 0.8 s"; a range such
+/// as "on 0.6-1.2 s" when booms differ; empty when neither is known
+std::string turn_times_text(const std::vector<std::int32_t> &onMs, const std::vector<std::int32_t> &offMs);
 /// @brief All inputs in mm. X is along the implement, positive Y is right; connectorX gives the hitch as reference.
 std::string offset_text(std::optional<std::int32_t> boomX, std::optional<std::int32_t> boomY, std::optional<std::int32_t> connectorX);
 /// @brief Names a device class.

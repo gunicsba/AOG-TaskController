@@ -601,6 +601,42 @@ std::string format_speed(std::int32_t mmPerS)
 	return std::string(mmPerS < 0 && tenths > 0 ? "Rev " : "") + std::to_string(tenths / 10) + "." + std::to_string(tenths % 10) + " km/h";
 }
 
+namespace
+{
+	std::string seconds_text(std::int32_t ms)
+	{
+		char text[32];
+		std::snprintf(text, sizeof(text), "%.2f", ms / 1000.0);
+		std::string out = text;
+		while (out.back() == '0')
+		{
+			out.pop_back();
+		}
+		if (out.back() == '.')
+		{
+			out.pop_back();
+		}
+		return out;
+	}
+
+	std::string range_text(const char *name, std::vector<std::int32_t> values)
+	{
+		if (values.empty())
+		{
+			return "";
+		}
+		const auto [low, high] = std::minmax_element(values.begin(), values.end());
+		return std::string(name) + " " + seconds_text(*low) + (*low == *high ? "" : "-" + seconds_text(*high)) + " s";
+	}
+} // namespace
+
+std::string turn_times_text(const std::vector<std::int32_t> &onMs, const std::vector<std::int32_t> &offMs)
+{
+	const std::string on = range_text("on", onMs);
+	const std::string off = range_text("off", offMs);
+	return on + ((on.empty() || off.empty()) ? "" : ", ") + off;
+}
+
 std::string format_metres(std::int32_t mm)
 {
 	const long long absolute = std::abs(static_cast<long long>(mm));

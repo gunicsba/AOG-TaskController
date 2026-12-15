@@ -327,6 +327,11 @@ public:
 	bool set_section_geometry_value(std::uint16_t elementNumber, std::uint16_t ddi, std::int32_t value);
 	const std::vector<section_layout::SectionGeometry> &get_section_geometry() const;
 	void set_section_geometry(std::vector<section_layout::SectionGeometry> geometry);
+	/// @brief Stores a geometry value (offset, width, connector type) the implement reported for an element whose
+	/// DDOP declares it as process data, so the VT can use it where the DDOP has no value
+	/// @returns true when the value changed
+	bool set_reported_value(std::uint16_t elementNumber, std::uint16_t ddi, std::int32_t value);
+	std::optional<std::int32_t> get_reported_value(std::uint16_t elementNumber, std::uint16_t ddi) const;
 	/// @brief Sets which AOG section drives each implement section (identity until geometry says otherwise)
 	void set_aog_section_map(const section_layout::AogSectionMap &map);
 	const section_layout::AogSectionMap &get_aog_section_map() const;
@@ -369,6 +374,7 @@ private:
 	std::vector<std::uint16_t> sectionControlStateElements; ///< Elements declaring DDI 160
 	std::vector<std::uint16_t> sectionElements; ///< Flat section index -> section element number (from the geometry)
 	std::vector<section_layout::SectionGeometry> sectionGeometry; ///< Lateral position per section, filled from the DDOP and requests
+	std::map<std::uint32_t, std::int32_t> reportedValues; ///< Key: element number << 16 | DDI
 	section_layout::AogSectionMap aogSectionMap; ///< Implement section -> AOG section
 	section_layout::AogSectionMap proposedAogSectionMap; ///< What the geometry gives; logged when it changes
 	std::vector<RateElement> rateElements; ///< Elements with a settable rate DDI (an element may appear more than once)

@@ -557,6 +557,28 @@ void ClientState::set_section_geometry(std::vector<section_layout::SectionGeomet
 	sectionGeometry = std::move(geometry);
 }
 
+bool ClientState::set_reported_value(std::uint16_t elementNumber, std::uint16_t ddi, std::int32_t value)
+{
+	const std::uint32_t key = (static_cast<std::uint32_t>(elementNumber) << 16) | ddi;
+	const auto it = reportedValues.find(key);
+	if ((it != reportedValues.end()) && (it->second == value))
+	{
+		return false;
+	}
+	reportedValues[key] = value;
+	return true;
+}
+
+std::optional<std::int32_t> ClientState::get_reported_value(std::uint16_t elementNumber, std::uint16_t ddi) const
+{
+	const auto it = reportedValues.find((static_cast<std::uint32_t>(elementNumber) << 16) | ddi);
+	if (it == reportedValues.end())
+	{
+		return std::nullopt;
+	}
+	return it->second;
+}
+
 void ClientState::set_aog_section_map(const section_layout::AogSectionMap &map)
 {
 	aogSectionMap = map;
@@ -1241,11 +1263,26 @@ bool MyTCServer::on_value_command(std::shared_ptr<isobus::ControlFunction> partn
 		}
 		break;
 
+		case static_cast<std::uint16_t>(isobus::DataDescriptionIndex::DeviceElementOffsetX):
+		case static_cast<std::uint16_t>(isobus::DataDescriptionIndex::ConnectorType):
+		case static_cast<std::uint16_t>(isobus::DataDescriptionIndex::SCSetpointTurnOnTime):
+		case static_cast<std::uint16_t>(isobus::DataDescriptionIndex::SCSetpointTurnOffTime):
+		{
+			// Boom and connector geometry and the section turn on/off times that the DDOP declares as process data, for the VT
+			if (clients[partner].set_reported_value(elementNumber, dataDescriptionIndex, processDataValue))
+			{
+				log("TC Server") << "Element " << elementNumber << " reports " << isobus::DataDictionary::get_entry(dataDescriptionIndex).to_string()
+				                 << " = " << processDataValue << std::endl;
+			}
+		}
+		break;
+
 		case static_cast<std::uint16_t>(isobus::DataDescriptionIndex::DeviceElementOffsetY):
 		case static_cast<std::uint16_t>(isobus::DataDescriptionIndex::ActualWorkingWidth):
 		case static_cast<std::uint16_t>(isobus::DataDescriptionIndex::MaximumWorkingWidth):
 		case static_cast<std::uint16_t>(isobus::DataDescriptionIndex::DefaultWorkingWidth):
 		{
+			clients[partner].set_reported_value(elementNumber, dataDescriptionIndex, processDataValue);
 			// Section geometry that the DDOP declares as process data, answered after request_measurement_commands()
 			if (clients[partner].set_section_geometry_value(elementNumber, dataDescriptionIndex, processDataValue))
 			{
@@ -1486,6 +1523,40 @@ void MyTCServer::request_measurement_commands()
 					{
 						// Same priority as the DDOP helper: actual, then maximum, then default width
 						request(DataDescriptionIndex::ActualWorkingWidth) || request(DataDescriptionIndex::MaximumWorkingWidth) || request(DataDescriptionIndex::DefaultWorkingWidth);
+					}
+				}
+				// Where the booms and the hitch are, for the VT's mount diagram, and the manufacturer's section
+				// turn on/off times: many DDOPs (the Kverneland ones) give these only as process data
+				for (std::uint16_t i = 0; i < pool.size(); i++)
+				{
+					auto object = pool.get_object_by_index(i);
+					if (!object || (object->get_object_type() != isobus::task_controller_object::ObjectTypes::DeviceElement))
+					{
+						continue;
+					}
+					const auto element = std::static_pointer_cast<isobus::task_controller_object::DeviceElementObject>(object);
+					using ElementType = isobus::task_controller_object::DeviceElementObject::Type;
+					std::vector<DataDescriptionIndex> wanted;
+					if (ElementType::Function == element->get_type())
+					{
+						wanted = { DataDescriptionIndex::DeviceElementOffsetX, DataDescriptionIndex::SCSetpointTurnOnTime, DataDescriptionIndex::SCSetpointTurnOffTime };
+					}
+					else if (ElementType::Device == element->get_type())
+					{
+						wanted = { DataDescriptionIndex::SCSetpointTurnOnTime, DataDescriptionIndex::SCSetpointTurnOffTime };
+					}
+					else if (ElementType::Connector == element->get_type())
+					{
+						wanted = { DataDescriptionIndex::DeviceElementOffsetX, DataDescriptionIndex::ConnectorType };
+					}
+					for (const auto ddi : wanted)
+					{
+						if (!client.second.get_reported_value(element->get_element_number(), static_cast<std::uint16_t>(ddi)) &&
+						    section_layout::element_links_ddi(pool, *element, static_cast<std::uint16_t>(ddi), static_cast<std::uint16_t>(ddi)))
+						{
+							send_request_value(client.first, static_cast<std::uint16_t>(ddi), element->get_element_number());
+							log() << "Requested " << isobus::DataDictionary::get_entry(static_cast<std::uint16_t>(ddi)).to_string() << " from element " << element->get_element_number() << std::endl;
+						}
 					}
 				}
 			}

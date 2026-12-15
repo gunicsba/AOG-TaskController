@@ -955,3 +955,12 @@ TEST(BoomRowLayout, GapsAreTheDistancesBetweenTheRows)
 	const auto layout = layout_boom_rows(booms, seeder_geometry(), 323, 96);
 	EXPECT_EQ((std::vector<std::string>{ "0.90 m", "" }), layout.gaps);
 }
+
+TEST(TurnTimes, FormatsSecondsAndRanges)
+{
+	EXPECT_EQ(turn_times_text({}, {}), "");
+	EXPECT_EQ(turn_times_text({ 1200 }, { 800 }), "on 1.2 s, off 0.8 s");
+	EXPECT_EQ(turn_times_text({ 250 }, {}), "on 0.25 s");
+	EXPECT_EQ(turn_times_text({}, { 0 }), "off 0 s");
+	EXPECT_EQ(turn_times_text({ 1200, 600, 1200 }, { 500, 500 }), "on 0.6-1.2 s, off 0.5 s");
+}
