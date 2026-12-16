@@ -655,6 +655,8 @@ bool ClientState::is_aog_section_on(std::uint8_t aogSection) const
 		}
 	}
 	return false;
+}
+
 int ClientState::get_supported_track_control_levels() const
 {
 	return supportedTrackControlLevels;
